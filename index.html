@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Many Flavors of Attention — An Illustrated Tutorial</title>
+<meta name="description" content="An interactive, illustrated tour of every major kind of attention block used in modern AI: self-attention, multi-head, cross, masked, MQA, GQA, sliding-window, sparse, linear, and FlashAttention.">
+<style>
+  :root {
+    --bg: #ffffff;
+    --bg-soft: #f7f6f2;
+    --bg-card: #ffffff;
+    --text: #1a1a1a;
+    --text-muted: #6b6b6b;
+    --text-faint: #9a9a9a;
+    --border: rgba(0,0,0,0.10);
+    --border-strong: rgba(0,0,0,0.20);
+    --accent: #1a1a1a;
+    --info-bg: #eef3fb;
+    --info-text: #185fa5;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --max-w: 740px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.6;
+  }
+  .wrap {
+    max-width: var(--max-w);
+    margin: 0 auto;
+    padding: 32px 20px 64px;
+  }
+  header.intro {
+    margin: 0 0 28px;
+    padding: 0 0 24px;
+    border-bottom: 0.5px solid var(--border);
+  }
+  header.intro h1 {
+    font-size: 32px;
+    font-weight: 600;
+    line-height: 1.2;
+    margin: 0 0 10px;
+    letter-spacing: -0.01em;
+  }
+  header.intro p {
+    color: var(--text-muted);
+    font-size: 16px;
+    margin: 0;
+  }
+  .nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 24px;
+    padding: 12px 14px;
+    background: var(--bg-soft);
+    border-radius: var(--radius-md);
+    flex-wrap: wrap;
+  }
+  .nav-controls { display: flex; gap: 8px; }
+  .nav button {
+    appearance: none;
+    background: transparent;
+    color: var(--text);
+    border: 0.5px solid var(--border-strong);
+    padding: 6px 14px;
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.05s;
+  }
+  .nav button:hover:not(:disabled) { background: rgba(0,0,0,0.05); }
+  .nav button:active:not(:disabled) { transform: scale(0.97); }
+  .nav button:disabled { opacity: 0.35; cursor: not-allowed; }
+  .step-indicator {
+    font-size: 13px;
+    color: var(--text-muted);
+    min-width: 70px;
+    text-align: center;
+  }
+  .dots {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .dot {
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    background: rgba(0,0,0,0.18);
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    transition: transform 0.15s, background 0.15s;
+  }
+  .dot:hover { background: rgba(0,0,0,0.35); }
+  .dot.on { background: var(--accent); transform: scale(1.3); }
+
+  section.panel { padding: 4px 0 8px; }
+  .eyebrow {
+    font-size: 12px;
+    color: var(--text-muted);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin: 0 0 8px;
+    font-weight: 500;
+  }
+  h2.panel-h {
+    font-size: 24px;
+    font-weight: 600;
+    margin: 0 0 6px;
+    letter-spacing: -0.005em;
+  }
+  p.subtitle {
+    font-size: 16px;
+    color: var(--text-muted);
+    margin: 0 0 20px;
+    line-height: 1.5;
+  }
+  p.body {
+    font-size: 16px;
+    line-height: 1.7;
+    margin: 0 0 14px;
+    color: var(--text);
+  }
+  p.body code, .mono {
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: 14px;
+    background: var(--bg-soft);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+  .example {
+    background: var(--bg-soft);
+    border-radius: var(--radius-md);
+    padding: 14px 16px;
+    margin: 16px 0 0;
+    font-size: 15px;
+    line-height: 1.65;
+  }
+  .example b { font-weight: 600; }
+  .svg-wrap {
+    margin: 16px 0 20px;
+    overflow-x: auto;
+  }
+  .svg-wrap svg { display: block; max-width: 100%; height: auto; }
+  text.t { font-family: inherit; font-size: 14px; fill: var(--text); }
+  text.ts { font-family: inherit; font-size: 12px; fill: var(--text-muted); }
+  text.th { font-family: inherit; font-size: 14px; font-weight: 500; fill: var(--text); }
+  .footer {
+    margin: 40px 0 0;
+    padding-top: 20px;
+    border-top: 0.5px solid var(--border);
+    font-size: 13px;
+    color: var(--text-faint);
+    text-align: center;
+  }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px;
+    padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1a1a;
+      --bg-soft: #262626;
+      --bg-card: #1f1f1f;
+      --text: #f0f0ee;
+      --text-muted: #a8a8a3;
+      --text-faint: #6b6b6b;
+      --border: rgba(255,255,255,0.10);
+      --border-strong: rgba(255,255,255,0.20);
+      --accent: #f0f0ee;
+      --info-bg: #1a2540;
+      --info-text: #85b7eb;
+    }
+  }
+  @media (max-width: 520px) {
+    .wrap { padding: 24px 16px 48px; }
+    header.intro h1 { font-size: 26px; }
+    h2.panel-h { font-size: 22px; }
+    .nav { padding: 10px 12px; }
+    .step-indicator { min-width: 56px; font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="intro">
+    <h1>The Many Flavors of Attention</h1>
+    <p>An illustrated tour through every major kind of attention block used in modern AI &mdash; from the original 2014 idea to the FlashAttention kernel running inside today's frontier LLMs.</p>
+  </header>
+
+  <h2 class="sr-only">Interactive tutorial covering ten attention-block variants used in modern AI</h2>
+
+  <div class="nav" role="navigation" aria-label="Tutorial steps">
+    <div class="nav-controls">
+      <button id="prev" aria-label="Previous step">&larr; Prev</button>
+      <button id="next" aria-label="Next step">Next &rarr;</button>
+    </div>
+    <div class="step-indicator" id="step-indicator">1 of 11</div>
+    <div class="dots" id="dots" role="tablist"></div>
+  </div>
+
+  <!-- 1. SELF-ATTENTION -->
+  <section class="panel" data-step="1">
+    <p class="eyebrow">The foundation</p>
+    <h2 class="panel-h">1. Scaled dot-product self-attention</h2>
+    <p class="subtitle">Every token decides &mdash; for itself &mdash; which other tokens it should listen to.</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 680 220" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>Self-attention example</title>
+        <desc>The word 'was' attends most strongly to 'cat'</desc>
+        <defs>
+          <marker id="ar1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round"/>
+          </marker>
+        </defs>
+        <rect x="40" y="40" width="70" height="36" rx="6" fill="#D3D1C7" opacity="0.5"/><text x="75" y="63" text-anchor="middle" class="t">The</text>
+        <rect x="120" y="40" width="70" height="36" rx="6" fill="#FAC775" opacity="0.7"/><text x="155" y="63" text-anchor="middle" class="th">cat</text>
+        <rect x="200" y="40" width="70" height="36" rx="6" fill="#D3D1C7" opacity="0.5"/><text x="235" y="63" text-anchor="middle" class="t">that</text>
+        <rect x="280" y="40" width="40" height="36" rx="6" fill="#D3D1C7" opacity="0.5"/><text x="300" y="63" text-anchor="middle" class="t">I</text>
+        <rect x="330" y="40" width="70" height="36" rx="6" fill="#D3D1C7" opacity="0.5"/><text x="365" y="63" text-anchor="middle" class="t">saw</text>
+        <rect x="410" y="40" width="70" height="36" rx="6" fill="#7F77DD" opacity="0.7" stroke="#534AB7" stroke-width="2"/><text x="445" y="63" text-anchor="middle" class="th">was</text>
+        <rect x="490" y="40" width="100" height="36" rx="6" fill="#D3D1C7" opacity="0.5"/><text x="540" y="63" text-anchor="middle" class="t">hungry</text>
+        <g fill="none" stroke="#534AB7" stroke-linecap="round">
+          <path d="M445 76 Q260 150 155 80" stroke-width="5" opacity="0.85" marker-end="url(#ar1)"/>
+          <path d="M445 76 Q420 130 540 80" stroke-width="2.5" opacity="0.5" marker-end="url(#ar1)"/>
+          <path d="M445 76 Q390 130 365 80" stroke-width="1.5" opacity="0.35" marker-end="url(#ar1)"/>
+          <path d="M445 76 Q360 140 235 80" stroke-width="1" opacity="0.25" marker-end="url(#ar1)"/>
+          <path d="M445 76 Q380 145 300 80" stroke-width="0.8" opacity="0.2" marker-end="url(#ar1)"/>
+          <path d="M445 76 Q310 150 75 80" stroke-width="0.6" opacity="0.15" marker-end="url(#ar1)"/>
+        </g>
+        <text x="340" y="200" text-anchor="middle" class="ts">"was" pulls hardest from "cat" &mdash; its subject &mdash; and a little from "hungry"</text>
+      </svg>
+    </div>
+    <p class="body">Each token produces three vectors: a <b>Query</b> (what am I looking for?), a <b>Key</b> (what do I offer?), and a <b>Value</b> (what do I contribute?). The output is <span class="mono">softmax(Q&middot;K&#7488; / &radic;d) &middot; V</span>. Dividing by &radic;d keeps gradients stable; softmax turns raw similarities into probabilities that sum to 1.</p>
+    <div class="example">
+      <b>Intuition.</b> Each token shouts a question into a room. Every other token answers with a relevance score; the loudest answers contribute most to the new representation. The token "was" asks <i>"who is my subject?"</i>, and "cat" answers strongest.
+    </div>
+  </section>
+
+  <!-- 2. MULTI-HEAD -->
+  <section class="panel" data-step="2" hidden>
+    <p class="eyebrow">Parallel perspectives</p>
+    <h2 class="panel-h">2. Multi-head attention</h2>
+    <p class="subtitle">Run several attention layers in parallel &mdash; each with its own learned projection &mdash; then concatenate.</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 680 240" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>Three attention heads showing different patterns</title>
+        <g transform="translate(40,30)">
+          <text x="80" y="0" text-anchor="middle" class="th">Head 1: subject &harr; verb</text>
+          <g transform="translate(0,15)">
+            <rect x="0" y="0" width="160" height="120" fill="#f1efe8" rx="4"/>
+            <rect x="0" y="0" width="32" height="24" fill="#534AB7" opacity="0.2"/>
+            <rect x="32" y="0" width="32" height="24" fill="#534AB7" opacity="0.85"/>
+            <rect x="64" y="24" width="32" height="24" fill="#534AB7" opacity="0.85"/>
+            <rect x="96" y="48" width="32" height="24" fill="#534AB7" opacity="0.7"/>
+            <rect x="128" y="72" width="32" height="24" fill="#534AB7" opacity="0.6"/>
+            <rect x="0" y="96" width="32" height="24" fill="#534AB7" opacity="0.3"/>
+          </g>
+        </g>
+        <g transform="translate(260,30)">
+          <text x="80" y="0" text-anchor="middle" class="th">Head 2: pronoun &harr; antecedent</text>
+          <g transform="translate(0,15)">
+            <rect x="0" y="0" width="160" height="120" fill="#f1efe8" rx="4"/>
+            <rect x="32" y="96" width="32" height="24" fill="#1D9E75" opacity="0.9"/>
+            <rect x="64" y="24" width="32" height="24" fill="#1D9E75" opacity="0.8"/>
+            <rect x="96" y="0" width="32" height="24" fill="#1D9E75" opacity="0.6"/>
+            <rect x="128" y="48" width="32" height="24" fill="#1D9E75" opacity="0.5"/>
+            <rect x="0" y="48" width="32" height="24" fill="#1D9E75" opacity="0.3"/>
+          </g>
+        </g>
+        <g transform="translate(480,30)">
+          <text x="80" y="0" text-anchor="middle" class="th">Head 3: positional / local</text>
+          <g transform="translate(0,15)">
+            <rect x="0" y="0" width="160" height="120" fill="#f1efe8" rx="4"/>
+            <rect x="0" y="0" width="32" height="24" fill="#D85A30" opacity="0.85"/>
+            <rect x="32" y="24" width="32" height="24" fill="#D85A30" opacity="0.85"/>
+            <rect x="64" y="48" width="32" height="24" fill="#D85A30" opacity="0.85"/>
+            <rect x="96" y="72" width="32" height="24" fill="#D85A30" opacity="0.85"/>
+            <rect x="128" y="96" width="32" height="24" fill="#D85A30" opacity="0.85"/>
+            <rect x="32" y="0" width="32" height="24" fill="#D85A30" opacity="0.4"/>
+            <rect x="0" y="24" width="32" height="24" fill="#D85A30" opacity="0.4"/>
+          </g>
+        </g>
+        <text x="340" y="210" text-anchor="middle" class="ts">Same input, three independent attention patterns &mdash; concatenated and re-projected at the end</text>
+      </svg>
+    </div>
+    <p class="body">If a single head must encode every kind of relationship, it gets stretched thin. Splitting <span class="mono">d_model</span> into <i>h</i> heads of dimension <span class="mono">d_model/h</span> lets each head specialize cheaply. Heads are independent, so they parallelize perfectly on GPUs.</p>
+    <div class="example">
+      <b>Example.</b> In <i>"The dog chased the cat because <b>it</b> was scared"</i>, a coreference head links "it"&rarr;"cat", a syntactic head links "chased"&rarr;"dog" (subject), and a semantic head links "scared"&harr;"chased". The concatenation gives the model all three signals at once.
+    </div>
+  </section>
+
+  <!-- 3. CROSS-ATTENTION -->
+  <section class="panel" data-step="3" hidden>
+    <p class="eyebrow">Two sequences talking</p>
+    <h2 class="panel-h">3. Cross-attention</h2>
+    <p class="subtitle">Queries from one sequence; keys and values from another.</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 680 280" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>Cross-attention between English and French</title>
+        <defs>
+          <marker id="ar3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5"/>
+          </marker>
+        </defs>
+        <text x="180" y="30" text-anchor="middle" class="th">Source (Keys, Values)</text>
+        <text x="500" y="30" text-anchor="middle" class="th">Target (Queries)</text>
+        <g>
+          <rect x="120" y="50" width="120" height="32" rx="6" fill="#378ADD" opacity="0.25"/><text x="180" y="71" text-anchor="middle" class="t">I</text>
+          <rect x="120" y="92" width="120" height="32" rx="6" fill="#378ADD" opacity="0.25"/><text x="180" y="113" text-anchor="middle" class="t">love</text>
+          <rect x="120" y="134" width="120" height="32" rx="6" fill="#378ADD" opacity="0.25"/><text x="180" y="155" text-anchor="middle" class="t">artificial</text>
+          <rect x="120" y="176" width="120" height="32" rx="6" fill="#378ADD" opacity="0.25"/><text x="180" y="197" text-anchor="middle" class="t">intelligence</text>
+        </g>
+        <g>
+          <rect x="440" y="50" width="120" height="32" rx="6" fill="#D85A30" opacity="0.3"/><text x="500" y="71" text-anchor="middle" class="t">J'</text>
+          <rect x="440" y="92" width="120" height="32" rx="6" fill="#D85A30" opacity="0.3"/><text x="500" y="113" text-anchor="middle" class="t">aime</text>
+          <rect x="440" y="134" width="120" height="32" rx="6" fill="#D85A30" opacity="0.3"/><text x="500" y="155" text-anchor="middle" class="t">l'IA</text>
+        </g>
+        <g fill="none" stroke="#993C1D" stroke-linecap="round">
+          <path d="M440 66 L240 66" stroke-width="3" opacity="0.7" marker-end="url(#ar3)"/>
+          <path d="M440 108 L240 108" stroke-width="3" opacity="0.7" marker-end="url(#ar3)"/>
+          <path d="M440 150 L240 150" stroke-width="2.5" opacity="0.55" marker-end="url(#ar3)"/>
+          <path d="M440 150 L240 192" stroke-width="2.5" opacity="0.55" marker-end="url(#ar3)"/>
+        </g>
+        <text x="340" y="250" text-anchor="middle" class="ts">"l'IA" attends to both "artificial" and "intelligence" &mdash; one French token, two English tokens</text>
+      </svg>
+    </div>
+    <p class="body">Self-attention reuses the same sequence for Q, K, V. <b>Cross-attention</b> takes Q from one stream and K, V from another. This is how a translation decoder consults the encoder, how an image-captioning model "looks at" image patches, and how Stable Diffusion conditions pixels on a text prompt.</p>
+    <div class="example">
+      <b>Example.</b> In Stable Diffusion, every patch in the noisy image queries the embeddings of <i>"a corgi astronaut on Mars"</i>. Patches that should become fur attend to "corgi"; background patches attend to "Mars". The text never produces queries &mdash; only keys and values.
+    </div>
+  </section>
+
+  <!-- 4. MASKED -->
+  <section class="panel" data-step="4" hidden>
+    <p class="eyebrow">No peeking at the future</p>
+    <h2 class="panel-h">4. Masked (causal) attention</h2>
+    <p class="subtitle">Position <i>i</i> can only see positions &le; <i>i</i>. The mask sets future scores to &minus;&infin; before softmax.</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 680 280" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>Causal attention mask</title>
+        <g transform="translate(180,20)">
+          <text x="160" y="-6" text-anchor="middle" class="th">Keys (positions 1&ndash;6)</text>
+          <text transform="rotate(-90 -20 160)" x="-20" y="160" text-anchor="middle" class="th">Queries</text>
+          <rect x="0"   y="0"   width="50" height="36" fill="#0F6E56" opacity="0.85"/>
+          <rect x="50"  y="0"   width="250" height="36" fill="#f1efe8"/>
+          <rect x="0"   y="36"  width="100" height="36" fill="#0F6E56" opacity="0.85"/>
+          <rect x="100" y="36"  width="200" height="36" fill="#f1efe8"/>
+          <rect x="0"   y="72"  width="150" height="36" fill="#0F6E56" opacity="0.85"/>
+          <rect x="150" y="72"  width="150" height="36" fill="#f1efe8"/>
+          <rect x="0"   y="108" width="200" height="36" fill="#0F6E56" opacity="0.85"/>
+          <rect x="200" y="108" width="100" height="36" fill="#f1efe8"/>
+          <rect x="0"   y="144" width="250" height="36" fill="#0F6E56" opacity="0.85"/>
+          <rect x="250" y="144" width="50"  height="36" fill="#f1efe8"/>
+          <rect x="0"   y="180" width="300" height="36" fill="#0F6E56" opacity="0.85"/>
+          <g stroke="rgba(0,0,0,0.15)" stroke-width="0.5" fill="none">
+            <line x1="0" y1="0" x2="300" y2="0"/><line x1="0" y1="36" x2="300" y2="36"/>
+            <line x1="0" y1="72" x2="300" y2="72"/><line x1="0" y1="108" x2="300" y2="108"/>
+            <line x1="0" y1="144" x2="300" y2="144"/><line x1="0" y1="180" x2="300" y2="180"/>
+            <line x1="0" y1="216" x2="300" y2="216"/>
+            <line x1="0" y1="0" x2="0" y2="216"/><line x1="50" y1="0" x2="50" y2="216"/>
+            <line x1="100" y1="0" x2="100" y2="216"/><line x1="150" y1="0" x2="150" y2="216"/>
+            <line x1="200" y1="0" x2="200" y2="216"/><line x1="250" y1="0" x2="250" y2="216"/>
+            <line x1="300" y1="0" x2="300" y2="216"/>
+          </g>
+        </g>
+        <text x="340" y="260" text-anchor="middle" class="ts">Green = allowed; blank = masked to &minus;&infin;</text>
+      </svg>
+    </div>
+    <p class="body">Masking is what makes a Transformer <i>autoregressive</i>. Without it, when training to predict word 5 the model could just look at word 5 in the input and cheat. The lower-triangular mask forces it to predict from past context only &mdash; exactly the situation it will face at generation time.</p>
+    <div class="example">
+      <b>Example.</b> GPT-style models. While generating <i>"Once upon a time, there was a&hellip;"</i>, token #7 ("a") sees tokens 1&ndash;6 but is blind to anything that hasn't been emitted yet. Encoder models like BERT skip the mask because they're allowed to see the whole sentence at once.
+    </div>
+  </section>
+
+  <!-- 5. MQA -->
+  <section class="panel" data-step="5" hidden>
+    <p class="eyebrow">Shrinking the KV cache</p>
+    <h2 class="panel-h">5. Multi-query attention (MQA)</h2>
+    <p class="subtitle">Many query heads, but every head shares the same single key and value.</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 680 240" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>Multi-query attention</title>
+        <defs>
+          <marker id="ar5" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5"/>
+          </marker>
+        </defs>
+        <g font-size="12" font-weight="500" text-anchor="middle">
+          <rect x="40" y="20" width="60" height="22" rx="4" fill="#7F77DD" opacity="0.55"/><text x="70" y="35" class="t">Q&#8321;</text>
+          <rect x="40" y="48" width="60" height="22" rx="4" fill="#7F77DD" opacity="0.55"/><text x="70" y="63" class="t">Q&#8322;</text>
+          <rect x="40" y="76" width="60" height="22" rx="4" fill="#7F77DD" opacity="0.55"/><text x="70" y="91" class="t">Q&#8323;</text>
+          <rect x="40" y="104" width="60" height="22" rx="4" fill="#7F77DD" opacity="0.55"/><text x="70" y="119" class="t">Q&#8324;</text>
+          <rect x="40" y="132" width="60" height="22" rx="4" fill="#7F77DD" opacity="0.55"/><text x="70" y="147" class="t">Q&#8325;</text>
+          <rect x="40" y="160" width="60" height="22" rx="4" fill="#7F77DD" opacity="0.55"/><text x="70" y="175" class="t">Q&#8326;</text>
+          <rect x="40" y="188" width="60" height="22" rx="4" fill="#7F77DD" opacity="0.55"/><text x="70" y="203" class="t">Q&#8327;</text>
+          <rect x="40" y="216" width="60" height="22" rx="4" fill="#7F77DD" opacity="0.55"/><text x="70" y="231" class="t">Q&#8328;</text>
+        </g>
+        <rect x="480" y="60" width="100" height="40" rx="6" fill="#FAC775" opacity="0.65"/>
+        <text x="530" y="85" text-anchor="middle" class="th">K (shared)</text>
+        <rect x="480" y="160" width="100" height="40" rx="6" fill="#FAC775" opacity="0.65"/>
+        <text x="530" y="185" text-anchor="middle" class="th">V (shared)</text>
+        <g stroke="#888780" fill="none" stroke-width="0.8" opacity="0.55">
+          <path d="M100 31 C 280 31, 380 80, 480 80" marker-end="url(#ar5)"/>
+          <path d="M100 59 C 280 59, 380 80, 480 80" marker-end="url(#ar5)"/>
+          <path d="M100 87 C 280 87, 380 80, 480 80" marker-end="url(#ar5)"/>
+          <path d="M100 115 C 280 115, 380 80, 480 80" marker-end="url(#ar5)"/>
+          <path d="M100 143 C 280 143, 380 180, 480 180" marker-end="url(#ar5)"/>
+          <path d="M100 171 C 280 171, 380 180, 480 180" marker-end="url(#ar5)"/>
+          <path d="M100 199 C 280 199, 380 180, 480 180" marker-end="url(#ar5)"/>
+          <path d="M100 227 C 280 227, 380 180, 480 180" marker-end="url(#ar5)"/>
+        </g>
+      </svg>
+    </div>
+    <p class="body">Standard multi-head has <i>h</i> separate (Q, K, V) projections. MQA keeps the <i>h</i> queries but collapses K and V to one. The KV cache &mdash; the dominant memory cost during generation &mdash; shrinks by a factor of <i>h</i>, often 16&times;&ndash;32&times;, making inference dramatically faster on long contexts.</p>
+    <div class="example">
+      <b>Trade-off.</b> Slight quality drop versus full multi-head, because all heads must agree on what K and V mean. Used in PaLM, Falcon, and earlier inference-optimized models. It paved the way for the more popular GQA next.
+    </div>
+  </section>
+
+  <!-- 6. GQA -->
+  <section class="panel" data-step="6" hidden>
+    <p class="eyebrow">The compromise that won</p>
+    <h2 class="panel-h">6. Grouped-query attention (GQA)</h2>
+    <p class="subtitle">Group the query heads into <i>g</i> bunches; each bunch shares one K and one V.</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 680 240" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>Grouped-query attention</title>
+        <rect x="30" y="14" width="80" height="100" rx="8" fill="#1D9E75" opacity="0.12" stroke="#1D9E75" stroke-opacity="0.4" stroke-width="0.5" stroke-dasharray="3 3"/>
+        <text x="70" y="8" text-anchor="middle" class="ts">group A</text>
+        <rect x="30" y="124" width="80" height="100" rx="8" fill="#D85A30" opacity="0.12" stroke="#D85A30" stroke-opacity="0.4" stroke-width="0.5" stroke-dasharray="3 3"/>
+        <text x="70" y="118" text-anchor="middle" class="ts">group B</text>
+        <g font-size="12" font-weight="500" text-anchor="middle">
+          <rect x="40" y="22" width="60" height="20" rx="4" fill="#1D9E75" opacity="0.65"/><text x="70" y="36" class="t">Q&#8321;</text>
+          <rect x="40" y="46" width="60" height="20" rx="4" fill="#1D9E75" opacity="0.65"/><text x="70" y="60" class="t">Q&#8322;</text>
+          <rect x="40" y="70" width="60" height="20" rx="4" fill="#1D9E75" opacity="0.65"/><text x="70" y="84" class="t">Q&#8323;</text>
+          <rect x="40" y="94" width="60" height="20" rx="4" fill="#1D9E75" opacity="0.65"/><text x="70" y="108" class="t">Q&#8324;</text>
+          <rect x="40" y="132" width="60" height="20" rx="4" fill="#D85A30" opacity="0.65"/><text x="70" y="146" class="t">Q&#8325;</text>
+          <rect x="40" y="156" width="60" height="20" rx="4" fill="#D85A30" opacity="0.65"/><text x="70" y="170" class="t">Q&#8326;</text>
+          <rect x="40" y="180" width="60" height="20" rx="4" fill="#D85A30" opacity="0.65"/><text x="70" y="194" class="t">Q&#8327;</text>
+          <rect x="40" y="204" width="60" height="20" rx="4" fill="#D85A30" opacity="0.65"/><text x="70" y="218" class="t">Q&#8328;</text>
+        </g>
+        <rect x="470" y="30" width="80" height="32" rx="6" fill="#1D9E75" opacity="0.65"/>
+        <text x="510" y="51" text-anchor="middle" class="th" fill="white">K_A</text>
+        <rect x="560" y="30" width="80" height="32" rx="6" fill="#1D9E75" opacity="0.65"/>
+        <text x="600" y="51" text-anchor="middle" class="th" fill="white">V_A</text>
+        <rect x="470" y="170" width="80" height="32" rx="6" fill="#D85A30" opacity="0.65"/>
+        <text x="510" y="191" text-anchor="middle" class="th" fill="white">K_B</text>
+        <rect x="560" y="170" width="80" height="32" rx="6" fill="#D85A30" opacity="0.65"/>
+        <text x="600" y="191" text-anchor="middle" class="th" fill="white">V_B</text>
+        <g fill="none" stroke-width="0.8" opacity="0.55">
+          <g stroke="#0F6E56">
+            <path d="M100 32 C 280 32, 380 46, 470 46"/>
+            <path d="M100 56 C 280 56, 380 46, 470 46"/>
+            <path d="M100 80 C 280 80, 380 46, 470 46"/>
+            <path d="M100 104 C 280 104, 380 46, 470 46"/>
+          </g>
+          <g stroke="#993C1D">
+            <path d="M100 142 C 280 142, 380 186, 470 186"/>
+            <path d="M100 166 C 280 166, 380 186, 470 186"/>
+            <path d="M100 190 C 280 190, 380 186, 470 186"/>
+            <path d="M100 214 C 280 214, 380 186, 470 186"/>
+          </g>
+        </g>
+      </svg>
+    </div>
+    <p class="body">GQA generalizes the dial. With <i>g</i>=<i>h</i> you get full multi-head; with <i>g</i>=1 you get MQA. Empirically <i>g</i> &asymp; <i>h</i>/8 keeps almost all quality while shrinking the KV cache by 8&times;. It's the best Pareto point most of the time.</p>
+    <div class="example">
+      <b>Example.</b> LLaMA 2 70B, LLaMA 3, Mistral, Mixtral, Qwen, and most modern open-weight models use GQA. It's why a "70B" model can serve responses on a single 80&nbsp;GB GPU instead of needing many.
+    </div>
+  </section>
+
+  <!-- 7. SLIDING WINDOW -->
+  <section class="panel" data-step="7" hidden>
+    <p class="eyebrow">Local horizons</p>
+    <h2 class="panel-h">7. Sliding-window (local) attention</h2>
+    <p class="subtitle">Each token only attends to a fixed window of nearby tokens. Stack layers to grow the receptive field.</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 680 280" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>Sliding-window attention pattern</title>
+        <g transform="translate(220,20)">
+          <text x="120" y="-6" text-anchor="middle" class="th">12 tokens &times; 12 tokens, window = 5</text>
+          <rect x="0" y="0" width="240" height="240" fill="#f1efe8" rx="4"/>
+          <g fill="#185FA5" fill-opacity="0.85">
+            <rect x="0"   y="0"   width="20" height="20"/><rect x="20"  y="0"   width="20" height="20"/><rect x="40"  y="0"   width="20" height="20"/>
+            <rect x="0"   y="20"  width="20" height="20"/><rect x="20"  y="20"  width="20" height="20"/><rect x="40"  y="20"  width="20" height="20"/><rect x="60"  y="20"  width="20" height="20"/>
+            <rect x="0"   y="40"  width="20" height="20"/><rect x="20"  y="40"  width="20" height="20"/><rect x="40"  y="40"  width="20" height="20"/><rect x="60"  y="40"  width="20" height="20"/><rect x="80"  y="40"  width="20" height="20"/>
+            <rect x="20"  y="60"  width="20" height="20"/><rect x="40"  y="60"  width="20" height="20"/><rect x="60"  y="60"  width="20" height="20"/><rect x="80"  y="60"  width="20" height="20"/><rect x="100" y="60"  width="20" height="20"/>
+            <rect x="40"  y="80"  width="20" height="20"/><rect x="60"  y="80"  width="20" height="20"/><rect x="80"  y="80"  width="20" height="20"/><rect x="100" y="80"  width="20" height="20"/><rect x="120" y="80"  width="20" height="20"/>
+            <rect x="60"  y="100" width="20" height="20"/><rect x="80"  y="100" width="20" height="20"/><rect x="100" y="100" width="20" height="20"/><rect x="120" y="100" width="20" height="20"/><rect x="140" y="100" width="20" height="20"/>
+            <rect x="80"  y="120" width="20" height="20"/><rect x="100" y="120" width="20" height="20"/><rect x="120" y="120" width="20" height="20"/><rect x="140" y="120" width="20" height="20"/><rect x="160" y="120" width="20" height="20"/>
+            <rect x="100" y="140" width="20" height="20"/><rect x="120" y="140" width="20" height="20"/><rect x="140" y="140" width="20" height="20"/><rect x="160" y="140" width="20" height="20"/><rect x="180" y="140" width="20" height="20"/>
+            <rect x="120" y="160" width="20" height="20"/><rect x="140" y="160" width="20" height="20"/><rect x="160" y="160" width="20" height="20"/><rect x="180" y="160" width="20" height="20"/><rect x="200" y="160" width="20" height="20"/>
+            <rect x="140" y="180" width="20" height="20"/><rect x="160" y="180" width="20" height="20"/><rect x="180" y="180" width="20" height="20"/><rect x="200" y="180" width="20" height="20"/><rect x="220" y="180" width="20" height="20"/>
+            <rect x="160" y="200" width="20" height="20"/><rect x="180" y="200" width="20" height="20"/><rect x="200" y="200" width="20" height="20"/><rect x="220" y="200" width="20" height="20"/>
+            <rect x="180" y="220" width="20" height="20"/><rect x="200" y="220" width="20" height="20"/><rect x="220" y="220" width="20" height="20"/>
+          </g>
+          <g stroke="rgba(0,0,0,0.15)" stroke-width="0.3" fill="none">
+            <rect x="0" y="0" width="240" height="240"/>
+          </g>
+        </g>
+        <text x="340" y="270" text-anchor="middle" class="ts">Cost: O(n&middot;w) instead of O(n&sup2;). Stacking L layers gives a receptive field of L&middot;w.</text>
+      </svg>
+    </div>
+    <p class="body">Like a CNN, but for attention: each layer only looks at a small neighborhood, and depth lets information propagate. A 4-layer model with window 1024 has an effective receptive field of ~4096 tokens, but uses far less memory than full attention on the same input.</p>
+    <div class="example">
+      <b>Example.</b> Mistral 7B uses sliding windows of 4096 tokens to handle long inputs cheaply. Often combined with a few "global" tokens (next slide) so the model doesn't lose track of long-range structure.
+    </div>
+  </section>
+
+  <!-- 8. SPARSE -->
+  <section class="panel" data-step="8" hidden>
+    <p class="eyebrow">Pick your battles</p>
+    <h2 class="panel-h">8. Sparse attention (Longformer / BigBird)</h2>
+    <p class="subtitle">Combine a local window, a few "global" tokens that see everything, and optional random links.</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 680 280" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>Sparse attention pattern</title>
+        <g transform="translate(220,20)">
+          <text x="120" y="-6" text-anchor="middle" class="th">local + global + random</text>
+          <rect x="0" y="0" width="240" height="240" fill="#f1efe8" rx="4"/>
+          <g fill="#534AB7" fill-opacity="0.7">
+            <rect x="0" y="0" width="20" height="20"/><rect x="20" y="0" width="20" height="20"/>
+            <rect x="0" y="20" width="20" height="20"/><rect x="20" y="20" width="20" height="20"/><rect x="40" y="20" width="20" height="20"/>
+            <rect x="20" y="40" width="20" height="20"/><rect x="40" y="40" width="20" height="20"/><rect x="60" y="40" width="20" height="20"/>
+            <rect x="40" y="60" width="20" height="20"/><rect x="60" y="60" width="20" height="20"/><rect x="80" y="60" width="20" height="20"/>
+            <rect x="60" y="80" width="20" height="20"/><rect x="80" y="80" width="20" height="20"/><rect x="100" y="80" width="20" height="20"/>
+            <rect x="80" y="100" width="20" height="20"/><rect x="100" y="100" width="20" height="20"/><rect x="120" y="100" width="20" height="20"/>
+            <rect x="100" y="120" width="20" height="20"/><rect x="120" y="120" width="20" height="20"/><rect x="140" y="120" width="20" height="20"/>
+            <rect x="120" y="140" width="20" height="20"/><rect x="140" y="140" width="20" height="20"/><rect x="160" y="140" width="20" height="20"/>
+            <rect x="140" y="160" width="20" height="20"/><rect x="160" y="160" width="20" height="20"/><rect x="180" y="160" width="20" height="20"/>
+            <rect x="160" y="180" width="20" height="20"/><rect x="180" y="180" width="20" height="20"/><rect x="200" y="180" width="20" height="20"/>
+            <rect x="180" y="200" width="20" height="20"/><rect x="200" y="200" width="20" height="20"/><rect x="220" y="200" width="20" height="20"/>
+            <rect x="200" y="220" width="20" height="20"/><rect x="220" y="220" width="20" height="20"/>
+          </g>
+          <g fill="#1D9E75" fill-opacity="0.85">
+            <rect x="0" y="40" width="20" height="20"/><rect x="0" y="60" width="20" height="20"/>
+            <rect x="0" y="80" width="20" height="20"/><rect x="0" y="100" width="20" height="20"/>
+            <rect x="0" y="120" width="20" height="20"/><rect x="0" y="140" width="20" height="20"/>
+            <rect x="0" y="160" width="20" height="20"/><rect x="0" y="180" width="20" height="20"/>
+            <rect x="0" y="200" width="20" height="20"/><rect x="0" y="220" width="20" height="20"/>
+            <rect x="40" y="0" width="20" height="20"/><rect x="60" y="0" width="20" height="20"/>
+            <rect x="80" y="0" width="20" height="20"/><rect x="100" y="0" width="20" height="20"/>
+            <rect x="120" y="0" width="20" height="20"/><rect x="140" y="0" width="20" height="20"/>
+            <rect x="160" y="0" width="20" height="20"/><rect x="180" y="0" width="20" height="20"/>
+            <rect x="200" y="0" width="20" height="20"/><rect x="220" y="0" width="20" height="20"/>
+          </g>
+          <g fill="#D85A30" fill-opacity="0.85">
+            <rect x="60" y="160" width="20" height="20"/>
+            <rect x="180" y="60" width="20" height="20"/>
+            <rect x="100" y="200" width="20" height="20"/>
+            <rect x="200" y="40" width="20" height="20"/>
+            <rect x="40" y="120" width="20" height="20"/>
+            <rect x="160" y="220" width="20" height="20"/>
+          </g>
+        </g>
+        <g font-size="12">
+          <rect x="40" y="40" width="14" height="14" fill="#534AB7" fill-opacity="0.7"/><text x="62" y="51" class="ts">local window</text>
+          <rect x="40" y="64" width="14" height="14" fill="#1D9E75" fill-opacity="0.85"/><text x="62" y="75" class="ts">global tokens</text>
+          <rect x="40" y="88" width="14" height="14" fill="#D85A30" fill-opacity="0.85"/><text x="62" y="99" class="ts">random links</text>
+        </g>
+        <text x="340" y="270" text-anchor="middle" class="ts">Cost: O(n&middot;(w + g)). Approximates full attention to within a known bound.</text>
+      </svg>
+    </div>
+    <p class="body">Local windows alone can miss long-range dependencies. Sparse attention bolts on a handful of <b>global tokens</b> &mdash; typically the [CLS] token or task-specific markers &mdash; that attend to everything and that everything attends to. BigBird adds a few random connections per token so information can also "shortcut" across the sequence.</p>
+    <div class="example">
+      <b>Example.</b> Longformer was used for legal documents and scientific papers (10k+ tokens). The [CLS] token is global, so it pools information across the whole document, while every other token only sees its local window.
+    </div>
+  </section>
+
+  <!-- 9. LINEAR -->
+  <section class="panel" data-step="9" hidden>
+    <p class="eyebrow">Bend the math</p>
+    <h2 class="panel-h">9. Linear attention</h2>
+    <p class="subtitle">Replace softmax with a kernel feature map so cost drops from O(n&sup2;) to O(n).</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 680 240" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>Quadratic vs linear attention scaling</title>
+        <g stroke="rgba(0,0,0,0.30)" stroke-width="0.5" fill="none">
+          <line x1="80" y1="200" x2="640" y2="200"/>
+          <line x1="80" y1="200" x2="80" y2="30"/>
+        </g>
+        <text x="360" y="225" text-anchor="middle" class="ts">sequence length n &rarr;</text>
+        <text transform="rotate(-90 30 115)" x="30" y="115" text-anchor="middle" class="ts">compute / memory</text>
+        <path d="M80 200 Q300 195 460 120 T640 35" stroke="#A32D2D" stroke-width="3" fill="none"/>
+        <text x="640" y="35" text-anchor="end" class="th" fill="#A32D2D" dy="-6">O(n&sup2;) &mdash; standard</text>
+        <path d="M80 200 L640 150" stroke="#0F6E56" stroke-width="3" fill="none"/>
+        <text x="640" y="150" text-anchor="end" class="th" fill="#0F6E56" dy="-6">O(n) &mdash; linear</text>
+        <g font-family="SF Mono, Menlo, Consolas, monospace" font-size="13" fill="#6b6b6b">
+          <text x="100" y="60">softmax(QK&#7488;)V    &rarr;    &phi;(Q) &middot; ( &phi;(K)&#7488; &middot; V )</text>
+          <text x="100" y="80" font-size="11">precompute (&phi;(K)&#7488; V) once: a small d &times; d matrix, reused for every query</text>
+        </g>
+      </svg>
+    </div>
+    <p class="body">The expensive step in standard attention is the n&times;n matrix QK&#7488;. Linear attention replaces softmax with a feature map &phi; &mdash; for example random Fourier features in Performer, or simply <span class="mono">&phi;(x)=elu(x)+1</span> &mdash; so the math factors as <span class="mono">&phi;(Q)&middot;(&phi;(K)&#7488;V)</span>. The right-hand parenthesized term is just <i>d</i>&times;<i>d</i>; you compute it once and reuse it across all queries.</p>
+    <div class="example">
+      <b>Examples.</b> Performer (random features), Linformer (low-rank K, V), RWKV, and the modern state-space family (Mamba, Mamba-2) which can be viewed as a clever linear attention. Trade-off: usually a small quality gap on tasks needing precise lookup, but a huge win at very long context.
+    </div>
+  </section>
+
+  <!-- 10. FLASH -->
+  <section class="panel" data-step="10" hidden>
+    <p class="eyebrow">Same math, smarter memory</p>
+    <h2 class="panel-h">10. FlashAttention</h2>
+    <p class="subtitle">Identical outputs to standard attention, but tiled so the n&times;n matrix is never written to slow GPU memory.</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 680 260" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>FlashAttention tiled computation</title>
+        <defs>
+          <marker id="arf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5"/>
+          </marker>
+        </defs>
+        <rect x="40" y="30" width="600" height="60" rx="8" fill="#D3D1C7" opacity="0.3"/>
+        <text x="60" y="50" class="ts">HBM (slow, large)</text>
+        <rect x="80" y="60" width="120" height="20" rx="3" fill="#378ADD" opacity="0.65"/>
+        <text x="140" y="74" text-anchor="middle" class="t" fill="white">Q</text>
+        <rect x="220" y="60" width="120" height="20" rx="3" fill="#1D9E75" opacity="0.65"/>
+        <text x="280" y="74" text-anchor="middle" class="t" fill="white">K</text>
+        <rect x="360" y="60" width="120" height="20" rx="3" fill="#D85A30" opacity="0.65"/>
+        <text x="420" y="74" text-anchor="middle" class="t" fill="white">V</text>
+        <rect x="500" y="60" width="120" height="20" rx="3" fill="#FAC775" opacity="0.85"/>
+        <text x="560" y="74" text-anchor="middle" class="t">Output</text>
+        <g stroke="#6b6b6b" fill="none" stroke-width="1.2">
+          <path d="M340 95 L340 130" marker-end="url(#arf)"/>
+        </g>
+        <rect x="180" y="135" width="320" height="100" rx="8" fill="#FAC775" opacity="0.25" stroke="#BA7517" stroke-opacity="0.6"/>
+        <text x="200" y="155" class="th">SRAM (fast, tiny)</text>
+        <rect x="200" y="170" width="40" height="40" rx="3" fill="#378ADD" opacity="0.8"/><text x="220" y="194" text-anchor="middle" class="t" fill="white">Q&#7522;</text>
+        <rect x="260" y="170" width="40" height="40" rx="3" fill="#1D9E75" opacity="0.8"/><text x="280" y="194" text-anchor="middle" class="t" fill="white">K&#11431;</text>
+        <rect x="320" y="170" width="40" height="40" rx="3" fill="#D85A30" opacity="0.8"/><text x="340" y="194" text-anchor="middle" class="t" fill="white">V&#11431;</text>
+        <rect x="430" y="170" width="50" height="40" rx="3" fill="#FAC775" opacity="0.95"/><text x="455" y="194" text-anchor="middle" class="th">accum</text>
+        <text x="395" y="195" text-anchor="middle" class="th">&rarr;</text>
+        <text x="340" y="252" text-anchor="middle" class="ts">Tile through (i, j); update a running softmax. The full n&times;n matrix is never materialized.</text>
+      </svg>
+    </div>
+    <p class="body">Standard attention spends most of its time moving data between fast on-chip SRAM and slow HBM. FlashAttention rearranges the computation into a tiled, online softmax: each block of Q&times;K is computed in SRAM, contributes to a running output, and is then thrown away. Same numerical result; 2&ndash;4&times; faster wall-clock; 5&ndash;20&times; less memory.</p>
+    <div class="example">
+      <b>Why it's everywhere.</b> FlashAttention (and FlashAttention-2/3) is now the default kernel inside PyTorch, JAX, vLLM, llama.cpp, and just about every modern training stack. It's not a new model &mdash; it's a better implementation of the math you already had.
+    </div>
+  </section>
+
+  <!-- 11. SUMMARY -->
+  <section class="panel" data-step="11" hidden>
+    <p class="eyebrow">Recap</p>
+    <h2 class="panel-h">A mental map of attention blocks</h2>
+    <p class="subtitle">Where each variant sits on the cost / quality / use-case map.</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 680 320" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>Map of attention variants</title>
+        <rect x="20" y="20" width="200" height="120" rx="8" fill="#378ADD" opacity="0.18"/>
+        <text x="120" y="42" text-anchor="middle" class="th">Foundation</text>
+        <text x="120" y="68" text-anchor="middle" class="ts">scaled dot-product</text>
+        <text x="120" y="88" text-anchor="middle" class="ts">multi-head</text>
+        <text x="120" y="108" text-anchor="middle" class="ts">additive (Bahdanau)</text>
+        <text x="120" y="128" text-anchor="middle" class="ts">&mdash; historical &mdash;</text>
+        <rect x="240" y="20" width="200" height="120" rx="8" fill="#D85A30" opacity="0.20"/>
+        <text x="340" y="42" text-anchor="middle" class="th">Structural variants</text>
+        <text x="340" y="68" text-anchor="middle" class="ts">cross-attention</text>
+        <text x="340" y="88" text-anchor="middle" class="ts">masked / causal</text>
+        <text x="340" y="108" text-anchor="middle" class="ts">(decide who sees</text>
+        <text x="340" y="125" text-anchor="middle" class="ts">whom)</text>
+        <rect x="460" y="20" width="200" height="120" rx="8" fill="#1D9E75" opacity="0.20"/>
+        <text x="560" y="42" text-anchor="middle" class="th">Efficiency variants</text>
+        <text x="560" y="68" text-anchor="middle" class="ts">MQA / GQA</text>
+        <text x="560" y="88" text-anchor="middle" class="ts">sliding-window</text>
+        <text x="560" y="108" text-anchor="middle" class="ts">sparse (Longformer)</text>
+        <text x="560" y="128" text-anchor="middle" class="ts">linear (Performer)</text>
+        <rect x="180" y="170" width="320" height="100" rx="8" fill="#FAC775" opacity="0.30"/>
+        <text x="340" y="192" text-anchor="middle" class="th">Implementation tricks (same math, faster)</text>
+        <text x="340" y="218" text-anchor="middle" class="ts">FlashAttention &mdash; tile through fast SRAM</text>
+        <text x="340" y="238" text-anchor="middle" class="ts">PagedAttention &mdash; virtual-memory-style KV cache</text>
+        <text x="340" y="258" text-anchor="middle" class="ts">Speculative decoding &mdash; draft + verify</text>
+        <text x="340" y="298" text-anchor="middle" class="ts">Most modern LLMs combine: GQA + masked + FlashAttention + (often) sliding window or linear.</text>
+      </svg>
+    </div>
+    <p class="body">Reading these as a stack helps. Pick a <b>structural</b> shape (causal? cross? both?), a <b>head layout</b> (MHA / MQA / GQA), a <b>sparsity pattern</b> if context is long (full / sliding / sparse / linear), and an <b>implementation</b> kernel (FlashAttention by default). Almost every recent LLM is some specific point in that grid.</p>
+    <div class="example">
+      That's the full atlas. Each block earns its place by trading off compute, memory, quality, or expressiveness in a different dimension &mdash; and modern systems combine three or four of them at once.
+    </div>
+  </section>
+
+  <div class="footer">An illustrated tour of attention. Use &larr; / &rarr; or click the dots to navigate.</div>
+</div>
+
+<script>
+(function(){
+  var sections = Array.prototype.slice.call(document.querySelectorAll('section.panel'));
+  var total = sections.length;
+  var idx = 0;
+  var stepEl = document.getElementById('step-indicator');
+  var dotsEl = document.getElementById('dots');
+  var prev = document.getElementById('prev');
+  var next = document.getElementById('next');
+
+  for (var i = 0; i < total; i++) {
+    var b = document.createElement('button');
+    b.className = 'dot' + (i === 0 ? ' on' : '');
+    b.setAttribute('aria-label', 'Go to step ' + (i + 1));
+    b.dataset.i = i;
+    b.addEventListener('click', function(e){ go(parseInt(e.currentTarget.dataset.i, 10)); });
+    dotsEl.appendChild(b);
+  }
+
+  function render(){
+    sections.forEach(function(s, i){ s.hidden = (i !== idx); });
+    stepEl.textContent = (idx + 1) + ' of ' + total;
+    Array.prototype.slice.call(dotsEl.children).forEach(function(d, i){
+      d.className = 'dot' + (i === idx ? ' on' : '');
+    });
+    prev.disabled = (idx === 0);
+    next.disabled = (idx === total - 1);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function go(i){ idx = Math.max(0, Math.min(total - 1, i)); render(); }
+
+  prev.addEventListener('click', function(){ go(idx - 1); });
+  next.addEventListener('click', function(){ go(idx + 1); });
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'ArrowLeft') go(idx - 1);
+    else if (e.key === 'ArrowRight') go(idx + 1);
+  });
+  render();
+})();
+</script>
+</body>
+</html>
