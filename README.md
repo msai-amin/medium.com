@@ -1,4 +1,4 @@
-# The Many Flavors of Attention — An Illustrated Tutorial
+# The Many Flavours of Attention — An Illustrated Tutorial
 
 An interactive, illustrated tour of every major kind of attention block used in modern AI: scaled dot-product self-attention, multi-head, cross-attention, masked/causal, MQA, GQA, sliding-window, sparse, linear, and FlashAttention.
 
